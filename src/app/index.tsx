@@ -1,16 +1,26 @@
 
-import { useEffect, useState, useCallback } from "react";
-import { View, StyleSheet, ActivityIndicator } from "react-native";
+import {
+  useEffect,
+  useState,
+  useCallback,
+} from "react";
+
+import {
+  View,
+  StyleSheet,
+  ActivityIndicator,
+} from "react-native";
+
 import { useRouter } from "expo-router";
 
-// Following import for checking the calendar animation works
-// import { addDays } from "../../utils/calendar";
-
 import PersonaCalendar from "../components/calendar/PersonaCalendar";
+import WelcomeAnimation from "../components/splash/WelcomeAnimation";
 import { useDayTransition } from "../hooks/useDayTransition";
 
 const SAME_DAY_DURATION = 1500;
 const SPLASH_DURATION = 650;
+
+type SplashStage = "calendar" | "welcome";
 
 export default function HomeScreen() {
   const router = useRouter();
@@ -21,9 +31,13 @@ export default function HomeScreen() {
     loading,
   } = useDayTransition();
 
-  const [completedKey, setCompletedKey] = useState<string | null>(null);
+  const [stage, setStage] =
+    useState<SplashStage>("calendar");
 
-  // Called when the calendar reaches today's date.
+  const [completedKey, setCompletedKey] =
+    useState<string | null>(null);
+
+  // Calendar animation has finished.
   const handleAnimationComplete = useCallback(
     async (date: Date) => {
       await completeTransition(date);
@@ -33,30 +47,43 @@ export default function HomeScreen() {
     [completeTransition, transition?.key]
   );
 
-  // Handle automatic navigation.
+  // Welcome animation has finished.
+  const handleWelcomeComplete = useCallback(() => {
+    router.replace("/(tabs)/activity");
+  }, [router]);
+
+  // Determine when to switch to the welcome stage.
   useEffect(() => {
     if (loading || !transition) return;
+    if (stage !== "calendar") return;
 
     const hasDaysPassed = transition.daysPassed > 0;
 
-    // Wait until the date animation finishes.
-    if (hasDaysPassed && completedKey !== transition.key) {
+    // Wait for the calendar animation to finish.
+    if (
+      hasDaysPassed &&
+      completedKey !== transition.key
+    ) {
       return;
     }
 
-    // If dates changed, allow the splash to finish.
-    // Otherwise, display the calendar for 1.5 seconds.
     const delay = hasDaysPassed
       ? SPLASH_DURATION
       : SAME_DAY_DURATION;
 
     const timer = setTimeout(() => {
-      router.replace("/(tabs)/activity");
+      setStage("welcome");
     }, delay);
 
     return () => clearTimeout(timer);
-  }, [loading, transition, completedKey, router]);
+  }, [
+    loading,
+    transition,
+    completedKey,
+    stage,
+  ]);
 
+  // Loading saved calendar data.
   if (loading || !transition) {
     return (
       <View style={styles.container}>
@@ -68,6 +95,16 @@ export default function HomeScreen() {
     );
   }
 
+  // Stage 2: Persona welcome flash.
+  if (stage === "welcome") {
+    return (
+      <WelcomeAnimation
+        onComplete={handleWelcomeComplete}
+      />
+    );
+  }
+
+  // Stage 1: Calendar animation.
   return (
     <View style={styles.container}>
       <PersonaCalendar
@@ -77,14 +114,6 @@ export default function HomeScreen() {
         debug={false}
         onComplete={handleAnimationComplete}
       />
-
-      {/*||DEBUG MODE||
-
-      <PersonaCalendar
-        initialDate={addDays(new Date(), -5)}
-        targetDate={new Date()}
-        debug={true}
-      />*/}
     </View>
   );
 }
