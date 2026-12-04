@@ -1,4 +1,6 @@
+
 import React, {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -23,9 +25,12 @@ import Animated, {
   Easing,
   useSharedValue,
   useAnimatedProps,
+  useAnimatedReaction,
   withTiming,
-  runOnJS,
+  cancelAnimation,
 } from "react-native-reanimated";
+
+import { scheduleOnRN } from "react-native-worklets";
 
 import * as Haptics from "expo-haptics";
 
@@ -47,7 +52,7 @@ interface PersonaCalendarProps {
   initialDate?: Date;
   targetDate?: Date;
   debug?: boolean;
-  onComplete?: (date: Date) => void;
+  onComplete?: (date: Date) => void | Promise<void>;
 }
 
 export default function PersonaCalendar({
@@ -56,15 +61,30 @@ export default function PersonaCalendar({
   debug = false,
   onComplete,
 }: PersonaCalendarProps) {
+
+  // --------------------------------------------------
+  // Calendar state
+  // --------------------------------------------------
+
   const [baseDate] = useState(() =>
     normalizeDate(initialDate ?? new Date())
   );
 
+  // Final settled date.
   const [activeIndex, setActiveIndex] = useState(0);
+
+  // Date currently passing through the center.
+  const [displayIndex, setDisplayIndex] = useState(0);
+
   const [animating, setAnimating] = useState(false);
 
   const busy = useRef(false);
   const started = useRef(false);
+  const mounted = useRef(true);
+
+  // --------------------------------------------------
+  // Animation shared values
+  // --------------------------------------------------
 
   const progress = useSharedValue(0);
   const pulse = useSharedValue(1);
@@ -84,10 +104,30 @@ export default function PersonaCalendar({
     DURATION,
   } = CALENDAR;
 
-  const activeDay = useMemo(
-    () => getCalendarDay(addDays(baseDate, activeIndex)),
-    [baseDate, activeIndex]
+  // --------------------------------------------------
+  // Update the displayed date during animation
+  // --------------------------------------------------
+
+  useAnimatedReaction(
+    () => Math.round(progress.value),
+    (current, previous) => {
+      if (current !== previous) {
+        scheduleOnRN(setDisplayIndex, current);
+      }
+    }
   );
+
+  // The ribbon now updates for every passing date,
+  // rather than waiting for the animation to finish.
+
+  const activeDay = useMemo(
+    () => getCalendarDay(addDays(baseDate, displayIndex)),
+    [baseDate, displayIndex]
+  );
+
+  // --------------------------------------------------
+  // Generate calendar dates
+  // --------------------------------------------------
 
   const dates = useMemo(() => {
     const start = Math.min(activeIndex, targetIndex) - 8;
@@ -106,7 +146,10 @@ export default function PersonaCalendar({
     );
   }, [baseDate, activeIndex, targetIndex]);
 
-  // Move the entire date timeline diagonally.
+  // --------------------------------------------------
+  // Diagonal timeline animation
+  // --------------------------------------------------
+
   const timelineProps = useAnimatedProps(() => {
     const x = -progress.value * STEP_X;
     const y = -progress.value * STEP_Y;
@@ -118,7 +161,11 @@ export default function PersonaCalendar({
       ],
     };
   });
-  // Expanding circle when a date locks into place.
+
+  // --------------------------------------------------
+  // Splash animation
+  // --------------------------------------------------
+
   const splashProps = useAnimatedProps(() => {
     const t = pulse.value;
 
@@ -148,146 +195,233 @@ export default function PersonaCalendar({
 
     return {
       r: 49 * delayed,
-      opacity: t > 0.25
-        ? 0.8 * (1 - delayed)
-        : 0,
+      opacity:
+        t > 0.25
+          ? 0.8 * (1 - delayed)
+          : 0,
     };
   });
 
-  function finishTransition(index: number) {
-    setActiveIndex(index);
-    setAnimating(false);
+  // --------------------------------------------------
+  // Finish the date transition
+  // --------------------------------------------------
 
-    busy.current = false;
+  const finishTransition = useCallback(
+    (index: number, automatic: boolean) => {
+      if (!mounted.current) return;
 
-    // Reset the splash to the center
-    pulse.value = 0;
+      setActiveIndex(index);
+      setDisplayIndex(index);
+      setAnimating(false);
 
-    // Expand and fade
-    pulse.value = withTiming(1, {
-      duration: 650,
-      easing: Easing.out(Easing.cubic),
-    });
+      busy.current = false;
 
-    void Haptics.impactAsync(
-      Haptics.ImpactFeedbackStyle.Light
-    ).catch(() => {});
+      // Reset and play the splash animation.
+      pulse.value = 0;
 
-    onComplete?.(addDays(baseDate, index));
-  }
-
-  function moveTo(index: number) {
-    if (busy.current || index === activeIndex) return;
-
-    busy.current = true;
-    setAnimating(true);
-
-    const distance = Math.abs(index - activeIndex);
-
-    progress.value = withTiming(
-      index,
-      {
-        duration: Math.min(
-          DURATION * distance,
-          2400
-        ),
+      pulse.value = withTiming(1, {
+        duration: 650,
         easing: Easing.out(Easing.cubic),
-      },
-      (finished) => {
-        if (finished) {
-          runOnJS(finishTransition)(index);
-        }
-      }
-    );
-  }
+      });
 
-  // Automatically animate to the target date on mount.
+      // Haptic feedback when the date settles.
+      void Haptics.impactAsync(
+        Haptics.ImpactFeedbackStyle.Light
+      ).catch(() => {});
+
+      // Only persist automatic transitions.
+      // Manual debug navigation must not change
+      // the actual last-visited date.
+
+      if (automatic) {
+        void onComplete?.(addDays(baseDate, index));
+      }
+    },
+    [baseDate, onComplete, pulse]
+  );
+
+  // --------------------------------------------------
+  // Move to a specific date
+  // --------------------------------------------------
+
+  const moveTo = useCallback(
+    (index: number, automatic = false) => {
+      if (busy.current || index === activeIndex) return;
+
+      busy.current = true;
+      setAnimating(true);
+
+      // Stop any previous splash.
+      cancelAnimation(pulse);
+      pulse.value = 1;
+
+      const distance = Math.abs(index - activeIndex);
+
+      // Longer absences produce faster scrolling,
+      // without making the animation excessively long.
+
+      const duration =
+        distance === 1
+          ? DURATION
+          : Math.min(
+              DURATION + (distance - 1) * 220,
+              4000
+            );
+
+      progress.value = withTiming(
+        index,
+        {
+          duration,
+          easing: Easing.inOut(Easing.cubic),
+        },
+        (finished) => {
+          if (finished) {
+            scheduleOnRN(
+              finishTransition,
+              index,
+              automatic
+            );
+          }
+        }
+      );
+    },
+    [
+      activeIndex,
+      DURATION,
+      progress,
+      pulse,
+      finishTransition,
+    ]
+  );
+
+  // --------------------------------------------------
+  // Cleanup
+  // --------------------------------------------------
+
+  useEffect(() => {
+    mounted.current = true;
+
+    return () => {
+      mounted.current = false;
+      cancelAnimation(progress);
+      cancelAnimation(pulse);
+    };
+  }, [progress, pulse]);
+
+  // --------------------------------------------------
+  // Automatic day-passing animation
+  // --------------------------------------------------
+
   useEffect(() => {
     if (started.current || targetIndex === 0) return;
 
     const timer = setTimeout(() => {
       started.current = true;
-      moveTo(targetIndex);
+
+      moveTo(targetIndex, true);
     }, 350);
 
     return () => clearTimeout(timer);
-  }, [targetIndex]);
+  }, [targetIndex, moveTo]);
+
+  // --------------------------------------------------
+  // Render
+  // --------------------------------------------------
 
   return (
     <View style={styles.container}>
-      <View style={{ flex: 1 }}>
-      <Svg
-        width="100%"
-        height="100%"
-        viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
-        preserveAspectRatio="xMidYMid meet"
-      >
-        {/* Layer 1: Background */}
-        <Rect
-          width={WIDTH}
-          height={HEIGHT}
-          fill={COLORS.background}
-        />
 
-        {/* Layer 2: Stationary ribbon */}
-        <DateRibbon day={activeDay} />
+      <View style={styles.calendarCanvas}>
 
-        {/* Layer 3: Splash animation */}
-        <AnimatedCircle
-          cx={CENTER_X}
-          cy={CENTER_Y}
-          fill="#64B5FF"
-          animatedProps={splashProps}
-        />
+        <Svg
+          width="100%"
+          height="100%"
+          viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+          preserveAspectRatio="xMidYMid meet"
+        >
 
-        <AnimatedCircle
-          cx={CENTER_X}
-          cy={CENTER_Y}
-          fill="none"
-          stroke="#A5DCFF"
-          animatedProps={pulseProps}
-        />
+          {/* Layer 1: Background */}
 
-        <AnimatedCircle
-          cx={CENTER_X}
-          cy={CENTER_Y}
-          fill="none"
-          stroke="#438FE9"
-          strokeWidth={3}
-          animatedProps={secondPulseProps}
-        />
+          <Rect
+            width={WIDTH}
+            height={HEIGHT}
+            fill={COLORS.background}
+          />
 
-        {/* Layer 4: Diagonal timeline */}
-        <Line
-          x1={CENTER_X + 55 - STEP_X * 10}
-          y1={CENTER_Y + 35 - STEP_Y * 10}
-          x2={CENTER_X + 55 + STEP_X * 10}
-          y2={CENTER_Y + 35 + STEP_Y * 10}
-          stroke="white"
-          strokeWidth={2}
-        />
+          {/* Layer 2: Stationary ribbon */}
 
-        {/* Layer 5: Animated date nodes */}
-        <AnimatedGroup animatedProps={timelineProps}>
-          {dates.map(({ index, day }) => (
-            <DateNode
-              key={day.key}
-              day={day}
-              index={index}
-              active={!animating && index === activeIndex}
-            />
-          ))}
-        </AnimatedGroup>
-      </Svg>
-        </View>
+          <DateRibbon day={activeDay} />
+
+          {/* Layer 3: Splash animation */}
+
+          <AnimatedCircle
+            cx={CENTER_X}
+            cy={CENTER_Y}
+            fill="#64B5FF"
+            animatedProps={splashProps}
+          />
+
+          <AnimatedCircle
+            cx={CENTER_X}
+            cy={CENTER_Y}
+            fill="none"
+            stroke="#A5DCFF"
+            animatedProps={pulseProps}
+          />
+
+          <AnimatedCircle
+            cx={CENTER_X}
+            cy={CENTER_Y}
+            fill="none"
+            stroke="#438FE9"
+            strokeWidth={3}
+            animatedProps={secondPulseProps}
+          />
+
+          {/* Layer 4: Diagonal timeline */}
+
+          <Line
+            x1={CENTER_X + 55 - STEP_X * 10}
+            y1={CENTER_Y + 35 - STEP_Y * 10}
+            x2={CENTER_X + 55 + STEP_X * 10}
+            y2={CENTER_Y + 35 + STEP_Y * 10}
+            stroke="white"
+            strokeWidth={2}
+          />
+
+          {/* Layer 5: Animated date nodes */}
+
+          <AnimatedGroup animatedProps={timelineProps}>
+            {dates.map(({ index, day }) => (
+              <DateNode
+                key={day.key}
+                day={day}
+                index={index}
+                active={index === displayIndex}
+              />
+            ))}
+          </AnimatedGroup>
+
+        </Svg>
+
+      </View>
+
+      {/* Debug controls */}
+
       {debug && (
         <View style={styles.controls}>
+
           <Pressable
             disabled={animating}
-            style={styles.button}
+            style={[
+              styles.button,
+              animating && styles.disabledButton,
+            ]}
             onPress={() => moveTo(activeIndex - 1)}
           >
-            <Text style={styles.buttonText}>Previous</Text>
+            <Text style={styles.buttonText}>
+              Previous
+            </Text>
           </Pressable>
 
           <Text style={styles.dateText}>
@@ -296,16 +430,27 @@ export default function PersonaCalendar({
 
           <Pressable
             disabled={animating}
-            style={styles.button}
+            style={[
+              styles.button,
+              animating && styles.disabledButton,
+            ]}
             onPress={() => moveTo(activeIndex + 1)}
           >
-            <Text style={styles.buttonText}>Next day</Text>
+            <Text style={styles.buttonText}>
+              Next day
+            </Text>
           </Pressable>
+
         </View>
       )}
+
     </View>
   );
 }
+
+// --------------------------------------------------
+// Styles
+// --------------------------------------------------
 
 const styles = StyleSheet.create({
   container: {
@@ -314,6 +459,11 @@ const styles = StyleSheet.create({
     backgroundColor: CALENDAR.COLORS.background,
     overflow: "hidden",
   },
+
+  calendarCanvas: {
+    flex: 1,
+  },
+
   controls: {
     flexDirection: "row",
     alignItems: "center",
@@ -321,16 +471,23 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 16,
   },
+
   button: {
     backgroundColor: "#064BA3",
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: 6,
   },
+
+  disabledButton: {
+    opacity: 0.4,
+  },
+
   buttonText: {
     color: "white",
     fontWeight: "700",
   },
+
   dateText: {
     color: "white",
     fontSize: 12,
