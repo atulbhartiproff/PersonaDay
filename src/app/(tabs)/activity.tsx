@@ -1,9 +1,14 @@
-import { Text, View, StyleSheet } from "react-native";
+import { View, StyleSheet } from "react-native";
 
-export default function Index() {
+import PersonaCalendar from "../../components/calendar/PersonaCalendar";
+
+export default function ActivityScreen() {
   return (
     <View style={styles.container}>
-      <Text>Activity Page</Text>
+      <PersonaCalendar
+        initialDate={new Date()}
+        debug={true}
+      />
     </View>
   );
 }
@@ -11,7 +16,7 @@ export default function Index() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    alignItems: "center",
     justifyContent: "center",
+    backgroundColor: "#181925",
   },
 });
