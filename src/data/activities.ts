@@ -15,7 +15,7 @@ export type ActivityFilters = {
   person?: string; image?: boolean; audio?: boolean; favourite?: boolean; pinned?: boolean;
   sort?: keyof typeof activitySort;
 };
-export type FeedEntry = Activity & { image: string | null; audio: number; tags: string; people: string };
+export type FeedEntry = Activity & { image: string | null; audio: number; tags: string; people: string; links: string };
 
 export function listActivities(filters: ActivityFilters, offset: number, limit: number) {
   const clauses: string[] = [];
@@ -49,7 +49,9 @@ export function listActivities(filters: ActivityFilters, offset: number, limit: 
       (SELECT count(*) FROM activity_attachments WHERE activity_id=a.id AND kind='audio') AS audio,
       COALESCE((SELECT group_concat(tag, ' · ') FROM activity_tags WHERE activity_id=a.id), '') AS tags,
       COALESCE((SELECT group_concat(DISTINCT coalesce(p.name,m.label)) FROM activity_mentions m
-        LEFT JOIN people p ON p.id=m.person_id WHERE m.activity_id=a.id), '') AS people
+        LEFT JOIN people p ON p.id=m.person_id WHERE m.activity_id=a.id), '') AS people,
+      (SELECT json_group_array(json_object('id',p.id,'name',p.name)) FROM people p
+        WHERE p.id IN (SELECT person_id FROM activity_mentions WHERE activity_id=a.id)) AS links
     FROM activities a ${clauses.length ? 'WHERE ' + clauses.join(' AND ') : ''}
     ORDER BY pinned DESC, ${activitySort[filters.sort ?? 'Newest']}, id LIMIT ? OFFSET ?`,
     ...values, limit, offset));

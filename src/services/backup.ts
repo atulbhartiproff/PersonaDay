@@ -1,3 +1,4 @@
+import { appearanceKey, readAppearance } from '../domain/appearance';
 import { File, Paths, type FileHandle } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import * as DocumentPicker from 'expo-document-picker';
@@ -96,6 +97,9 @@ function validateRows(rows: BackupRows) {
   }
   const keys = new Set<string>(reminderKeys.map(key => `reminder:${key}`));
   for (const item of rows.app_settings) {
+    if (item.key === appearanceKey && readAppearance(item.value)) continue;
+    if (item.key === 'activity:sort' && ['Newest','Oldest','Modified','Created','Title'].includes(String(item.value))) continue;
+    if (item.key === 'tarot:animate' && (item.value === 'true' || item.value === 'false')) continue;
     if (typeof item.key !== 'string' || !keys.has(item.key) || typeof item.value !== 'string' || !validReminder(JSON.parse(item.value))) {
       throw new Error('The backup contains an unsupported preference.');
     }
@@ -146,6 +150,10 @@ export async function restoreBackup(file: File, progress: Progress) {
             }
             if (table === 'activity_attachments') row.file = staged.get(String(row.file))!.name;
             if (table === 'people' && row.photo !== null) row.photo = staged.get(String(row.photo))!.name;
+            if (table === 'app_settings' && row.key === appearanceKey) {
+              const appearance = readAppearance(row.value)!;
+              if (appearance.wallpaper) row.value = JSON.stringify({ ...appearance, wallpaper: staged.get(appearance.wallpaper)!.name });
+            }
             await statement.executeAsync(...columns.map(column => row[column.name]));
           }
         } finally { await statement.finalizeAsync(); }

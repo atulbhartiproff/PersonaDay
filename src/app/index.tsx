@@ -11,6 +11,7 @@ import {
   ActivityIndicator,
 } from "react-native";
 
+import { colour } from '../domain/theme';
 import { useRouter } from "expo-router";
 
 import PersonaCalendar from "../components/calendar/PersonaCalendar";
@@ -89,7 +90,7 @@ export default function HomeScreen() {
       <View style={styles.container}>
         <ActivityIndicator
           size="large"
-          color="#438FE9"
+          color={colour.gold}
         />
       </View>
     );
@@ -122,6 +123,6 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     justifyContent: "center",
-    backgroundColor: "#181925",
+    backgroundColor: colour.background,
   },
 });

@@ -1,10 +1,12 @@
 import { useCallback, useMemo, useState } from 'react';
-import { FlatList, Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import Animated, { LinearTransition } from 'react-native-reanimated';
+import { useCalmMotion } from '../hooks/useAppearance';
 import { router, useLocalSearchParams } from 'expo-router';
 import { deleteInteraction, deleteNote, deletePerson, getPerson, listPeople, personHistory, relationshipCategories, setArchived } from '../data/people';
-import { Avatar, Body, Button, Card, Field, Heading, Row, Screen, ScreenTitle, State, confirm, showError, styles } from '../components/diary/kit';
+import { Arrive, Avatar, Body, Button, Card, Glyph, Meta, Row, Rule, Screen, ScreenTitle, Search, Sheet, State, confirm, showError, styles, useTabPadding } from '../components/diary/kit';
 import { freshness, tiers } from '../domain/freshness';
-import { space } from '../domain/theme';
+import { colour, font, space } from '../domain/theme';
 import type { PersonSummary } from '../domain/models';
 import { useLocalClock, useQuery } from '../hooks/useDiary';
 
@@ -19,18 +21,22 @@ export function PersonCard({ person, today, children, countLabel }: {
   person: PersonSummary; today: string; children?: React.ReactNode; countLabel?: string;
 }) {
   const status = freshness(person.last, today);
+  const details = [person.nickname, person.category, person.rank ? `Rank ${person.rank}` : null, person.archived ? 'Archived' : null].filter(Boolean);
+  const tint = status.tier?.colour === '#09090B' ? colour.mutedText : status.tier?.colour;
   return <Card outline={status.tier?.colour}>
-    <Pressable accessibilityRole="button" accessibilityLabel={`Open ${person.name}`} style={styles.row} onPress={() => openPerson(person.id)}>
+    <Pressable accessibilityRole="button" accessibilityLabel={`Open ${person.name}`} style={sheet.profileRow} onPress={() => openPerson(person.id)}>
       <Avatar name={person.name} photo={person.photo} />
       <View style={sheet.personText}>
-        <Heading>{person.name}{person.favourite ? '  ★' : ''}</Heading>
-        <Body muted>{[person.nickname, person.category, person.rank ? `Rank ${person.rank}` : null, person.archived ? 'Archived' : null].filter(Boolean).join(' · ') || 'Social Link'}</Body>
+        <Text style={sheet.name}>{person.name}{person.favourite ? '  ★' : ''}</Text>
+        {!!details.length && <Meta>{details.join(' · ')}</Meta>}
+        <Row>{tint && <View style={[sheet.dot, { backgroundColor: status.tier?.colour, borderColor: tint }]} />}
+          <Meta>{countLabel ?? `${status.label}${status.days !== null ? ` · ${status.days}d ago` : ''}`}</Meta>
+        </Row>
+        {!countLabel && <Meta>{person.last !== null ? `${new Date(person.last).toLocaleDateString()} · ` : ''}
+          {person.count} {person.count === 1 ? 'interaction' : 'interactions'}</Meta>}
       </View>
+      <Glyph name="chevron-forward-outline" size={15} tint={colour.antique} />
     </Pressable>
-    {countLabel ? <Body>{countLabel}</Body> : <>
-      <Body>{status.label}{status.days !== null ? ` · ${status.days} ${status.days === 1 ? 'day' : 'days'} ago` : ''}</Body>
-      <Body muted>{person.last === null ? '' : `${new Date(person.last).toLocaleDateString()} · `}{person.count} {person.count === 1 ? 'interaction' : 'interactions'}</Body>
-    </>}
     {children}
   </Card>;
 }
@@ -39,17 +45,27 @@ const sorts = ['Name', 'Most recent', 'Oldest', 'Most interactions', 'Rank'] as 
 type Sort = (typeof sorts)[number];
 
 export function DirectoryScreen() {
+  const { view } = useLocalSearchParams<{ view?: string }>();
+  return <Directory key={view ?? 'active'} initialArchive={view === 'archived' ? 'Archived' : 'Active'} />;
+}
+
+function Directory({ initialArchive }: { initialArchive: string }) {
+  const tabPadding = useTabPadding();
+  const reduced = useCalmMotion();
+  const [seen] = useState(() => new Set<string>());
   const { day } = useLocalClock();
   const [search, setSearch] = useState('');
+  const [sortOpen, setSortOpen] = useState(false);
   const [filterOpen, setFilterOpen] = useState(false);
   const [status, setStatus] = useState('');
-  const [archive, setArchive] = useState('Active');
+  const [archive, setArchive] = useState(initialArchive);
   const [category, setCategory] = useState('');
   const [sort, setSort] = useState<Sort>('Name');
   const people = useQuery(useCallback(() => listPeople(search), [search]));
   const categories = useQuery(relationshipCategories);
+  const source = people.data ?? people.previous;
   const rows = useMemo(() => {
-    const items = (people.data ?? []).filter(person => (archive === 'All' || !!person.archived === (archive === 'Archived'))
+    const items = (source ?? []).filter(person => (archive === 'All' || !!person.archived === (archive === 'Archived'))
       && (!category || category.toLowerCase() === person.category?.toLowerCase())
       && (!status || freshness(person.last, day).label === status));
     items.sort((a, b) => {
@@ -60,32 +76,33 @@ export function DirectoryScreen() {
       return a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
     });
     return items;
-  }, [people.data, archive, category, status, sort, day]);
+  }, [source, archive, category, status, sort, day]);
 
-  return <Screen tab scroll={false}>
-    <FlatList data={rows} keyExtractor={person => person.id} keyboardShouldPersistTaps="handled"
-      contentContainerStyle={[styles.content, styles.tabBottom]}
-      ListHeaderComponent={<View style={sheet.stack}>
-        <ScreenTitle title="Social Link" tab />
-        <Row><Button label="Add person" selected onPress={() => router.push('/edit-person')} />
-          <Button label="Statistics" onPress={() => router.push({ pathname: '/statistics', params: { kind: 'social' } })} /></Row>
-        <Field label="Search Social Links" value={search} onChangeText={setSearch} placeholder="Name, nickname, relationship…" />
-        <Button label="Filters and sorting" selected={filterOpen} onPress={() => setFilterOpen(!filterOpen)} />
-        {filterOpen && <Card>
-          <Heading>Directory view</Heading>
-          <Row>{['Active','Archived','All'].map(item => <Button key={item} label={item} selected={archive === item} onPress={() => setArchive(item)} />)}</Row>
-          <Body>Relationship category</Body>
-          <State {...categories} />
-          <Row>{['', ...categories.data?.map(item => item.name) ?? []].map(item => <Button key={item} label={item || 'Any category'} selected={category === item} onPress={() => setCategory(item)} />)}</Row>
-          <Body>Freshness</Body>
-          <Row>{['','No interactions yet',...tiers.map(tier => tier.label)].map(item => <Button key={item} label={item || 'Any freshness'} selected={status === item} onPress={() => setStatus(item)} />)}</Row>
-          <Body>Sort by</Body>
-          <Row>{sorts.map(item => <Button key={item} label={item} selected={sort === item} onPress={() => setSort(item)} />)}</Row>
-        </Card>}
+  return <Screen tab scroll={false} enter>
+    <Animated.FlatList itemLayoutAnimation={!reduced ? LinearTransition : undefined} data={rows} keyExtractor={person => person.id} keyboardShouldPersistTaps="handled"
+      contentContainerStyle={[styles.content, tabPadding, { gap: 0 }]}
+      ListHeaderComponent={<View style={sheet.header}>
+        <ScreenTitle title="Social Link" tab actions={<Button label="Add person" icon="person-add-outline" iconOnly primary tactile onPress={() => router.push('/edit-person')} />} />
+        <Search label="Search Social Links" value={search} onChange={setSearch} placeholder="Find someone" />
+        <Row><Button label={archive === 'Active' ? 'Filters' : archive} icon="options-outline"
+          selected={!!category || !!status || archive !== 'Active'} onPress={() => setFilterOpen(true)} />
+          <Button label={sort} icon="swap-vertical-outline" onPress={() => setSortOpen(true)} />
+          <Button label="Social statistics" icon="stats-chart-outline" iconOnly onPress={() => router.push({ pathname: '/statistics', params: { kind: 'social' } })} />
+        </Row>
       </View>}
-      renderItem={({ item }) => <View style={sheet.stack}><PersonCard person={item} today={day} /></View>}
-      ListEmptyComponent={<State {...people} empty="No Social Links match this view. Add someone to begin a relationship journal." />}
+      renderItem={({ item, index }) => <Arrive index={index} remember={seen} id={item.id}><View style={sheet.stack}><PersonCard person={item} today={day} /></View></Arrive>}
+      ListEmptyComponent={<State {...people} empty={search ? "No Social Links match your search." : "No Social Links in this view."} />}
     />
+    {filterOpen && <Sheet title="Filter Social Links" close={() => setFilterOpen(false)}>
+      <Row>{['Active','Archived','All'].map(item => <Button key={item} label={item} selected={archive === item} onPress={() => setArchive(item)} />)}</Row>
+      <Rule label="Relationship category" /><State {...categories} />
+      <Row>{['', ...categories.data?.map(item => item.name) ?? []].map(item => <Button key={item} label={item || 'Any category'} selected={category === item} onPress={() => setCategory(item)} />)}</Row>
+      <Rule label="Freshness" />
+      <Row>{['','No interactions yet',...tiers.map(tier => tier.label)].map(item => <Button key={item} label={item || 'Any freshness'} selected={status === item} onPress={() => setStatus(item)} />)}</Row>
+    </Sheet>}
+    {sortOpen && <Sheet title="Sort Social Links" close={() => setSortOpen(false)}>
+      <Row>{sorts.map(item => <Button key={item} label={item} selected={sort === item} onPress={() => { setSort(item); setSortOpen(false); }} />)}</Row>
+    </Sheet>}
   </Screen>;
 }
 
@@ -98,10 +115,12 @@ export { infoFields };
 export function PersonScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { day } = useLocalClock();
+  const [notesOpen, setNotesOpen] = useState(false);
+  const [infoOpen, setInfoOpen] = useState(false);
   const [limit, setLimit] = useState(20);
   const profile = useQuery(useCallback(() => getPerson(id), [id]));
   const history = useQuery(useCallback(() => personHistory(id, limit, 0), [id, limit]));
-  const data = profile.data;
+  const data = profile.data ?? profile.previous;
   const noteRoute = (note?: string) => router.push({ pathname: '/social-record', params: { person: id, kind: 'note', ...(note ? { id: note } : {}) } });
   return <Screen>
     <ScreenTitle title={data?.person.name ?? 'Social Link'} />
@@ -113,16 +132,20 @@ export function PersonScreen() {
             data.person.favourite ? 'Favourite' : null, data.person.archived ? 'Archived' : null].filter(Boolean).join(' · ') || 'Social Link'}</Body></Row>
         <Body>{freshness(data.person.last, day).label}{data.person.last !== null ? ` · ${freshness(data.person.last, day).days} days ago` : ''}</Body>
         <Body muted>{data.person.last === null ? '' : `Last recorded ${new Date(data.person.last).toLocaleString()} · `}{data.person.count} recorded interactions</Body>
-        <Row><Button label="Log interaction" selected onPress={() => logInteraction(id)} />
-          <Button label="Edit profile" onPress={() => router.push({ pathname: '/edit-person', params: { id } })} /></Row>
+        <Row><Button label="Log interaction" icon="add" primary onPress={() => logInteraction(id)} />
+          <Button label="Edit profile" icon="create-outline" onPress={() => router.push({ pathname: '/edit-person', params: { id } })} /></Row>
       </Card>
       {(infoFields.some(([field]) => data.person[field]) || data.fields.length > 0) && <Card>
-        <Heading>Profile information</Heading>
+        <Button label="Profile information" icon={infoOpen ? 'chevron-up' : 'chevron-down'} selected={infoOpen} onPress={() => setInfoOpen(!infoOpen)} />
+        {infoOpen && <>
         {infoFields.map(([field, label]) => data.person[field] && <View key={field}><Body muted>{label}</Body><Body>{data.person[field]}</Body></View>)}
         {data.fields.map(field => <View key={field.label}><Body muted>{field.label}</Body><Body>{field.value}</Body></View>)}
+        </>}
       </Card>}
-      <Heading>Private notes</Heading>
-      <Button label="Add private note" onPress={() => noteRoute()} />
+      <Row><Button label={`Private notes · ${data.notes.length}`} icon={notesOpen ? 'chevron-up' : 'chevron-down'}
+        selected={notesOpen} onPress={() => setNotesOpen(!notesOpen)} />
+        <Button label="Add private note" icon="add" iconOnly onPress={() => noteRoute()} /></Row>
+      {notesOpen && <>
       {!data.notes.length && <State empty="No private notes yet." />}
       {data.notes.map(note => <Card key={note.id}>
         <Body>{note.body}</Body>
@@ -130,7 +153,8 @@ export function PersonScreen() {
         <Row><Button label="Edit note" onPress={() => noteRoute(note.id)} />
           <Button label="Delete note" danger onPress={() => confirm('Delete private note?', 'This note will be permanently removed.', () => void deleteNote(note.id).catch(showError))} /></Row>
       </Card>)}
-      <Heading>Interaction history</Heading>
+      </>}
+      <Rule label="Interaction history" />
       <State {...history} empty={history.data?.length === 0 ? 'No interactions recorded yet.' : undefined} />
       {history.data?.map(item => <Card key={`${item.activity_id ? 'entry' : 'manual'}-${item.id}`}>
         <Body>{item.activity_id ? 'Mentioned in Activity' : item.kind || 'Manual interaction'}</Body>
@@ -157,6 +181,10 @@ export function PersonScreen() {
   </Screen>;
 }
 const sheet = StyleSheet.create({
-  stack: { gap: space.md, marginBottom: space.md },
+  stack: { marginBottom: space.md },
+  header: { gap: space.sm, marginBottom: space.md },
+  profileRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 44 },
+  name: { color: colour.champagne, fontFamily: font.heading, fontSize: 19 },
+  dot: { width: 8, height: 8, borderRadius: 4, borderWidth: 1 },
   personText: { flex: 1, gap: space.xs },
 });

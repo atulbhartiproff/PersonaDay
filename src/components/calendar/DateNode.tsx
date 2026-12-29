@@ -38,7 +38,7 @@ export default function DateNode({
         fontSize={CALENDAR.DATE_FONT_SIZE}
         fontWeight="900"
         textAnchor="middle"
-        fill={COLORS.white}
+        fill={active ? COLORS.yellow : COLORS.white}
       >
         {day.day}
       </SvgText>

@@ -357,7 +357,7 @@ export default function PersonaCalendar({
           <AnimatedCircle
             cx={CENTER_X}
             cy={CENTER_Y}
-            fill="#64B5FF"
+            fill={COLORS.ripple}
             animatedProps={splashProps}
           />
 
@@ -365,7 +365,7 @@ export default function PersonaCalendar({
             cx={CENTER_X}
             cy={CENTER_Y}
             fill="none"
-            stroke="#A5DCFF"
+            stroke={COLORS.yellow}
             animatedProps={pulseProps}
           />
 
@@ -373,7 +373,7 @@ export default function PersonaCalendar({
             cx={CENTER_X}
             cy={CENTER_Y}
             fill="none"
-            stroke="#438FE9"
+            stroke={COLORS.highlight}
             strokeWidth={3}
             animatedProps={secondPulseProps}
           />
@@ -385,7 +385,7 @@ export default function PersonaCalendar({
             y1={CENTER_Y + 35 - STEP_Y * 10}
             x2={CENTER_X + 55 + STEP_X * 10}
             y2={CENTER_Y + 35 + STEP_Y * 10}
-            stroke="white"
+            stroke={COLORS.innerCircle}
             strokeWidth={2}
           />
 
@@ -473,7 +473,7 @@ const styles = StyleSheet.create({
   },
 
   button: {
-    backgroundColor: "#064BA3",
+    backgroundColor: CALENDAR.COLORS.ribbon,
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: 6,

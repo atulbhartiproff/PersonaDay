@@ -1,3 +1,4 @@
+import { appearanceKey, readAppearance } from './appearance';
 import { migrations, tables } from '../data/schema';
 
 export const backupMagic = 0x50444159; // PDAY
@@ -56,7 +57,9 @@ export function decodeManifest(bytes: Uint8Array, payloadSize: number): BackupMa
   }
   if (size !== payloadSize) fail();
   const manifest = value as unknown as BackupManifest;
+  const wallpaper = readAppearance(manifest.rows.app_settings.find(row => row.key === appearanceKey)?.value)?.wallpaper;
   const referenced = new Set([
+    ...(wallpaper ? [wallpaper] : []),
     ...manifest.rows.activity_attachments.map(row => row.file),
     ...manifest.rows.people.flatMap(row => row.photo === null ? [] : [row.photo]),
   ]);

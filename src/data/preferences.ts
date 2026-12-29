@@ -30,3 +30,13 @@ export const saveReminders = (values: Reminders) => write(async db => {
     await db.runAsync('INSERT OR REPLACE INTO app_settings VALUES (?,?)', `reminder:${key}`, JSON.stringify(values[key]));
   }
 });
+
+export const getAppPreference = (key: string) => read(async db =>
+  (await db.getFirstAsync<{ value: string }>('SELECT value FROM app_settings WHERE key=?', key))?.value);
+export const setAppPreference = (key: string, value: string) => write(db =>
+  db.runAsync('INSERT OR REPLACE INTO app_settings VALUES (?,?)', key, value));
+
+export function saveReminder(key: ReminderKey, value: Reminder) {
+  if (!validReminder(value)) throw new Error('Reminder times must use HH:MM (24-hour time).');
+  return setAppPreference(`reminder:${key}`, JSON.stringify(value));
+}

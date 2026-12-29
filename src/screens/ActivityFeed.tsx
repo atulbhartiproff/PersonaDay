@@ -1,16 +1,20 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import Animated, { LinearTransition } from 'react-native-reanimated';
+import { useCalmMotion } from '../hooks/useAppearance';
 import { router } from 'expo-router';
 import { activityDay, activityOptions, activitySort, listActivities, monthCounts, type ActivityFilters, type FeedEntry } from '../data/activities';
+import { getAppPreference } from '../data/preferences';
 import { listPeople } from '../data/people';
-import { Body, Button, Card, Field, Heading, Row, Screen, ScreenTitle, State, styles } from '../components/diary/kit';
+import { Arrive, Body, Button, Card, Field, Glyph, Heading, Meta, Row, Rule, Screen, ScreenTitle, Search, Sheet, State, styles, useTabPadding } from '../components/diary/kit';
 import { Photo } from '../components/diary/Media';
 import { dateLabel, validDay } from '../domain/dates';
-import { colour, space } from '../domain/theme';
+import { colour, font, space } from '../domain/theme';
 import { errorMessage, useDatabaseRevision, useLocalClock, useQuery } from '../hooks/useDiary';
 import { addDays, getDateKey, parseDateKey } from '../utils/calendar';
 
 const PAGE = 30;
+const getSort = () => getAppPreference('activity:sort');
 const sorts = Object.keys(activitySort) as (keyof typeof activitySort)[];
 
 function Filters({ filters, onChange }: { filters: ActivityFilters; onChange: (value: ActivityFilters) => void }) {
@@ -47,7 +51,7 @@ function Filters({ filters, onChange }: { filters: ActivityFilters; onChange: (v
   </Card>;
 }
 
-function Calendar({ day, onDay, today }: { day?: string; onDay: (day?: string) => void; today: string }) {
+function Calendar({ day, onDay, today, onCreate }: { day?: string; onDay: (day?: string) => void; today: string; onCreate: (day: string) => void }) {
   const [month, setMonth] = useState((day ?? today).slice(0, 8) + '01');
   const first = parseDateKey(month);
   const next = new Date(first.getFullYear(), first.getMonth() + 1, 1, 12);
@@ -79,12 +83,17 @@ function Calendar({ day, onDay, today }: { day?: string; onDay: (day?: string) =
       })}
     </View>
     <Row><Button label="All dates" onPress={() => onDay()} />
-      {day && <Button label="Write on this date" onPress={() => router.push({ pathname: '/compose', params: { day } })} />}</Row>
+      {day && <Button label="Write on this date" onPress={() => onCreate(day)} />}</Row>
   </Card>;
 }
 
 export default function ActivityFeed() {
   const clock = useLocalClock();
+  const preferred = useQuery(getSort);
+  const defaultSort = sorts.find(sort => sort === (preferred.data ?? preferred.previous)) ?? 'Newest';
+  const tabPadding = useTabPadding();
+  const reduced = useCalmMotion();
+  const [seen] = useState(() => new Set<string>());
   const [filters, setFilters] = useState<ActivityFilters>({});
   const [search, setSearch] = useState('');
   const [showFilters, setShowFilters] = useState(false);
@@ -101,9 +110,9 @@ export default function ActivityFeed() {
   }, [search]);
 
   const loadKey = useMemo(() => ({
-    filters: { ...filters, search: searchTerm, ...(day ? { from: day, to: day } : {}) },
+    filters: { sort: defaultSort, ...filters, search: searchTerm, ...(day ? { from: day, to: day } : {}) },
     revision, clock,
-  }), [filters, searchTerm, day, revision, clock]);
+  }), [filters, defaultSort, searchTerm, day, revision, clock]);
   const [loaded, setLoaded] = useState<{ key: typeof loadKey; rows: FeedEntry[]; limit: number; error?: string; attempt: number; more?: boolean }>();
   const current = loaded?.key === loadKey ? loaded : undefined;
   const rows = current?.rows ?? [];
@@ -126,52 +135,77 @@ export default function ActivityFeed() {
   const change = (value: ActivityFilters) => { setLimit(PAGE); setFilters(value); };
   const selectDay = (date?: string) => { setLimit(PAGE); setDay(date); };
 
+  const count = [filters.from || filters.to, filters.category, filters.mood, filters.person, filters.image, filters.audio,
+    filters.favourite, filters.pinned].filter(Boolean).length + (filters.tags?.length ?? 0);
   return <Screen tab scroll={false}>
-    <FlatList data={rows} keyExtractor={entry => entry.id} keyboardShouldPersistTaps="handled"
-      contentContainerStyle={[styles.content, styles.tabBottom]}
-      ListHeaderComponent={<View style={sheet.stack}>
-        <ScreenTitle title="Activity" tab />
-        <Row><Button label="New entry" selected onPress={() => router.push({ pathname: '/compose', params: day ? { day } : {} })} />
-          <Button label="Calendar" selected={calendar} onPress={() => { setCalendar(!calendar); if (calendar) selectDay(); }} />
-          <Button label="Statistics" onPress={() => router.push({ pathname: '/statistics', params: { kind: 'journal' } })} /></Row>
-        <Field label="Search journal" placeholder="Titles, tags, people…" value={search} onChangeText={setSearch} />
-        <Row><Button label="Filters" selected={showFilters} onPress={() => setShowFilters(!showFilters)} />
-          <Button label={`Sort · ${filters.sort ?? 'Newest'}`} selected={showSort} onPress={() => setShowSort(!showSort)} /></Row>
-        {showFilters && <Filters filters={filters} onChange={change} />}
-        {showSort && <Row>{sorts.map(sort => <Button key={sort} label={sort} selected={(filters.sort ?? 'Newest') === sort}
-          onPress={() => { change({ ...filters, sort }); setShowSort(false); }} />)}</Row>}
-        {calendar && <Calendar day={day} onDay={selectDay} today={clock.day} />}
+    <Animated.FlatList itemLayoutAnimation={!reduced ? LinearTransition : undefined} data={rows} keyExtractor={entry => entry.id} keyboardShouldPersistTaps="handled"
+      contentContainerStyle={[styles.content, tabPadding, { gap: 0 }]}
+      ListHeaderComponent={<View style={sheet.header}>
+        <ScreenTitle title="Activity" tab actions={<Button label="New entry" icon="add" iconOnly primary tactile
+          onPress={() => router.push({ pathname: '/compose', params: day ? { day } : {} })} />} />
+        <Search label="Search journal" placeholder="Search your journal" value={search} onChange={setSearch} />
+        <Row>
+          <Button label={count ? `Filters · ${count}` : 'Filters'} icon="options-outline" selected={count > 0} onPress={() => setShowFilters(true)} />
+          <Button label={filters.sort ?? defaultSort} icon="swap-vertical-outline" onPress={() => setShowSort(true)} />
+          <Button label="Calendar" icon="calendar-outline" iconOnly selected={!!day} onPress={() => setCalendar(true)} />
+          <Button label="Journal statistics" icon="stats-chart-outline" iconOnly onPress={() => router.push({ pathname: '/statistics', params: { kind: 'journal' } })} />
+          {day && <Button label={`${day} ×`} selected onPress={() => selectDay()} />}
+        </Row>
       </View>}
       renderItem={({ item, index }) => {
         const previous = rows[index - 1];
         const itemDay = activityDay(item);
         const group = !previous || previous.pinned !== item.pinned || activityDay(previous) !== itemDay;
-        return <View style={sheet.stack}>
-          {group && <Heading>{item.pinned ? 'Pinned · ' : ''}{dateLabel(itemDay, clock.day)}</Heading>}
+        const links = JSON.parse(item.links) as { id: string; name: string }[];
+        const time = new Date(item.occurred).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+        const text = item.body.replace(/\*\*([^*]+)\*\*|_([^_]+)_/g, '$1$2');
+        return <Arrive index={index} remember={seen} id={item.id}><View style={sheet.stack}>
+          {group && <Rule label={`${item.pinned ? 'Pinned · ' : ''}${dateLabel(itemDay, clock.day)}`} />}
           <Card>
-            <Pressable accessibilityRole="button" style={sheet.preview} onPress={() => router.push({ pathname: '/entry', params: { id: item.id } })}>
-              <Text style={sheet.entryTitle}>{item.title || 'Journal entry'}{item.favourite ? '  ★' : ''}</Text>
-              {!!item.body && <Text numberOfLines={3} style={styles.body}>{item.body.replace(/\*\*([^*]+)\*\*|_([^_]+)_/g, '$1$2')}</Text>}
-              <Body muted>{[new Date(item.occurred).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }),
-                item.mood, item.category, item.tags, item.people, item.audio ? `${item.audio} voice ${item.audio === 1 ? 'note' : 'notes'}` : ''].filter(Boolean).join(' · ')}</Body>
-            </Pressable>
-            {item.image && <Photo key={item.image} file={item.image} compact />}
+            <View style={sheet.cardLine}>
+              <Pressable accessibilityRole="button" style={sheet.preview} onPress={() => router.push({ pathname: '/entry', params: { id: item.id } })}>
+                <Row><Meta>{time}</Meta>{!!item.pinned && <Glyph name="pin-outline" size={13} />}{!!item.favourite && <Glyph name="star" size={12} />}</Row>
+                <Text style={sheet.entryTitle}>{item.title || 'Journal entry'}</Text>
+                {!!text && <Text numberOfLines={3} style={styles.body}>{text}</Text>}
+              </Pressable>
+              {item.image && <Photo key={item.image} file={item.image} compact />}
+            </View>
+            <Row>
+              {!!item.mood && <Text style={sheet.token}>◈ {item.mood}</Text>}
+              {!!item.category && <Text style={sheet.token}>{item.category}</Text>}
+              {!!item.tags && <Meta>{item.tags}</Meta>}
+              {!!item.audio && <><Glyph name="mic-outline" size={14} /><Meta>{item.audio} voice {item.audio === 1 ? 'note' : 'notes'}</Meta></>}
+            </Row>
+            {!!links.length && <Row>{links.map(person => <Button key={person.id} label={`@${person.name}`}
+              onPress={() => router.push({ pathname: '/person', params: { id: person.id } })} />)}</Row>}
           </Card>
-        </View>;
+        </View></Arrive>;
       }}
-      ListEmptyComponent={<State {...query} empty="Your journal has no entries matching this view." />}
+      ListEmptyComponent={<State {...query} empty={search || count || day ? "No entries match this view." : "Your journal begins with a first entry."} />}
       ListFooterComponent={rows.length ? <View style={sheet.stack}>
         <State {...query} />
         {!query.loading && current?.more && <Button label="Load more entries" onPress={() => setLimit(limit + PAGE)} />}
       </View> : undefined}
     />
+    {showFilters && <Sheet title="Filter entries" close={() => setShowFilters(false)}><Filters filters={filters} onChange={change} /></Sheet>}
+    {showSort && <Sheet title="Sort entries" close={() => setShowSort(false)}><Row>{sorts.map(sort =>
+      <Button key={sort} label={sort} selected={(filters.sort ?? defaultSort) === sort}
+        onPress={() => { change({ ...filters, sort }); setShowSort(false); }} />)}</Row></Sheet>}
+    {calendar && <Sheet title="Journal calendar" close={() => setCalendar(false)}>
+      <Calendar day={day} onDay={selectDay} today={clock.day} onCreate={date => {
+        setCalendar(false); router.push({ pathname: '/compose', params: { day: date } });
+      }} />
+    </Sheet>}
   </Screen>;
 }
 
 const sheet = StyleSheet.create({
-  stack: { gap: space.md, marginBottom: space.md },
-  preview: { gap: space.xs, minHeight: 44 },
-  entryTitle: { color: colour.text, fontSize: 19, fontWeight: '600' },
+  header: { gap: space.sm, marginBottom: space.md },
+  stack: { gap: space.sm, marginBottom: space.md },
+  cardLine: { flexDirection: 'row', alignItems: 'flex-start', gap: space.md },
+  token: { color: colour.champagne, fontSize: 11, backgroundColor: colour.elevated, borderRadius: 4, paddingHorizontal: 6, paddingVertical: 3 },
+  preview: { flex: 1, gap: space.xs, minHeight: 44 },
+  entryTitle: { color: colour.text, fontSize: 19, fontFamily: font.heading },
   grid: { flexDirection: 'row', flexWrap: 'wrap' },
   cell: { width: '14.2857%', minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   chosen: { backgroundColor: colour.elevated, borderRadius: 10, borderWidth: 1, borderColor: colour.mutedGold },

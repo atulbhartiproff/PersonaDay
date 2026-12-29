@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { randomUUID } from 'expo-crypto';
 import { getActivity, saveActivity, deleteActivity, activityOptions } from '../data/activities';
 import { mentionPeople } from '../data/people';
-import { Body, Button, Card, Field, Heading, Row, Screen, ScreenTitle, State, Avatar, confirm, showError, styles, useUnsaved } from '../components/diary/kit';
+import { Arrive, Body, Button, Card, Field, Heading, Meta, Row, Rule, Screen, ScreenTitle, Sheet, State, Avatar, confirm, showError, styles, useUnsaved } from '../components/diary/kit';
 import { DateTimeField } from '../components/diary/DateTimeField';
 import { Photo, Recorder, Recording } from '../components/diary/Media';
 import { collectMedia, pickImages, releaseMedia } from '../services/media';
@@ -14,10 +14,15 @@ import { getDateKey } from '../utils/calendar';
 import { parseDateTime, timeField, validDay } from '../domain/dates';
 import type { ActivityDetail, Attachment, Mention, Person } from '../domain/models';
 import { updateMentions } from '../domain/mentions';
-import { colour } from '../domain/theme';
+import { colour, font, space } from '../domain/theme';
 
 const draftKey = '@persona/activity-draft-v1';
-const moods = ['Joyful', 'Calm', 'Grateful', 'Reflective', 'Awed', 'Restless', 'Sad', 'Frustrated', 'Tired'];
+const moods = [
+  ['Joyful', '☼', '#F6CE71'], ['Calm', '◌', '#8CD3AF'], ['Grateful', '♡', '#EDB2A2'],
+  ['Reflective', '☾', '#B9A4E4'], ['Awed', '✦', '#F6E5A3'], ['Restless', '↯', '#FFB380'],
+  ['Sad', '◒', '#91B9F5'], ['Frustrated', '◇', '#F2918D'], ['Tired', '◑', '#C5BCB9'],
+] as const;
+const drawerTitles = { date: 'Entry date', time: 'Entry time', mood: 'Mood', category: 'Category', tags: 'Tags', options: 'Writing tools' };
 
 type TextDraft = {
   title: string; body: string; day: string; time: string; mood: string; category: string;
@@ -39,6 +44,7 @@ function Composer({ entry, initial, recovered }: { entry: ActivityDetail | null;
   const [selection, setSelection] = useState({ start: 0, end: 0 });
   const [controlledSelection, setControlledSelection] = useState<typeof selection>();
   const [dirty, setDirty] = useState(recovered);
+  const [drawer, setDrawer] = useState<keyof typeof drawerTitles>();
   const [preview, setPreview] = useState(false);
   const [finished, setFinished] = useState(false);
   const [recording, setRecording] = useState(false);
@@ -136,66 +142,124 @@ function Composer({ entry, initial, recovered }: { entry: ActivityDetail | null;
     finally { setBusy(false); }
   }
 
-  return <Screen>
-    <ScreenTitle title={entry ? 'Edit entry' : 'New entry'} />
-    {recovered && <Body muted>Recovered your text draft. Add any unsaved media again.</Body>}
-    <View pointerEvents={busy ? 'none' : 'auto'} style={{ gap: 12 }}>
-      <Field label="Title" value={draft.title} onChangeText={title => change({ title })} placeholder="Optional" />
-      <Row><Button label="Bold" onPress={() => format('**')} /><Button label="Italic" onPress={() => format('_')} />
-        <Button label="@ Mention" onPress={() => {
-          const before = draft.body.slice(0, selection.start);
-          const token = before && !/\s$/.test(before) ? ' @' : '@';
-          const next = selection.start + token.length;
-          editBody(before + token + draft.body.slice(selection.end));
-          setSelection({ start: next, end: next });
-          setControlledSelection({ start: next, end: next });
-        }} /></Row>
-      <Field label="Journal text" multiline value={draft.body} onChangeText={body => editBody(body)} selection={controlledSelection}
+  const tags = draft.tags.split(',').map(value => value.trim()).filter(Boolean);
+  const displayDate = validDay(draft.day) ? new Date(`${draft.day}T12:00:00`).toLocaleDateString(undefined,
+    { month: 'short', day: 'numeric', year: 'numeric' }) : draft.day;
+
+  function beginMention() {
+    const before = draft.body.slice(0, selection.start);
+    const token = before && !/\s$/.test(before) ? ' @' : '@';
+    const next = selection.start + token.length;
+    editBody(before + token + draft.body.slice(selection.end));
+    setSelection({ start: next, end: next });
+    setControlledSelection({ start: next, end: next });
+  }
+
+  function removeAttachment(id: string) {
+    confirm('Remove attachment?', 'Save the entry to apply this change.', () => {
+      setAttachments(previous => previous.filter(value => value.id !== id));
+      setDirty(true);
+    }, 'Remove');
+  }
+
+  return <Screen fixed={<ScreenTitle title={entry ? 'Edit entry' : 'New entry'}
+    actions={<Button label={busy ? 'Working…' : 'Save'} icon="checkmark" primary tactile disabled={busy || recording} onPress={() => void save()} />} />}>
+    {recovered && <Meta>Text draft recovered. Add any unsaved media again.</Meta>}
+    <Row>
+      <Button label={displayDate} icon="calendar-outline" disabled={busy || recording} onPress={() => setDrawer('date')} />
+      <Button label={draft.time} icon="time-outline" disabled={busy || recording} onPress={() => setDrawer('time')} />
+    </Row>
+    <View style={composer.writing} pointerEvents={busy ? 'none' : 'auto'}>
+      <Field label="Title" hideLabel value={draft.title} onChangeText={title => change({ title })}
+        placeholder="Untitled" style={composer.title} />
+      <Field label="Journal text" hideLabel multiline value={draft.body} onChangeText={body => editBody(body)} selection={controlledSelection}
         onSelectionChange={event => { setSelection(event.nativeEvent.selection); setControlledSelection(undefined); }}
-        placeholder="What happened today?" />
-      {freeMention && <><State {...people} empty={people.data?.length === 0 ? 'No matching Social Links.' : undefined} />
-        {people.data?.map(person => <Pressable key={person.id} accessibilityRole="button" style={styles.row} onPress={() => insertMention(person)}>
+        placeholder="What would you like to remember?" style={composer.body} />
+      {freeMention && <View style={composer.suggestions}><State {...people} empty={people.data?.length === 0 ? 'No matching Social Links.' : undefined} />
+        {people.data?.map(person => <Pressable key={person.id} accessibilityRole="button" style={composer.suggestion} onPress={() => insertMention(person)}>
           <Avatar name={person.name} photo={person.photo} />
-          <View><Body>{person.name}</Body><Body muted>{[person.nickname, person.category, person.location, person.archived ? 'Archived' : null,
-            people.data?.filter(item => item.name.toLowerCase() === person.name.toLowerCase()).length !== 1
-              ? `Profile ${person.id.slice(0, 6)}` : null].filter(Boolean).join(' · ')}</Body></View>
-        </Pressable>)}</>}
-      {!!draft.mentions.length && <Row>{draft.mentions.map(item => <Button key={item.start} selected label={`${item.label} ×`}
-        onPress={() => {
-          const end = item.start + item.label.length;
-          editBody(draft.body.slice(0, item.start) + draft.body.slice(end), { start: item.start, end });
-        }} />)}</Row>}
-      {!!draft.body && <Button label={preview ? 'Hide formatted preview' : 'Preview formatted text'} selected={preview} onPress={() => setPreview(!preview)} />}
-      {preview && !!draft.body && <Card><EntryBody entry={draft} interactive={false} /></Card>}
-      <DateTimeField day={draft.day} time={draft.time} onChange={(day, time) => change({ day, time })} />
-      <Field label="Category" value={draft.category} onChangeText={category => change({ category })} placeholder="Choose or type a category" />
-      <State {...options} />
-      <Row>{options.data?.categories.map(category => <Button key={category} label={category} selected={draft.category === category} onPress={() => change({ category })} />)}</Row>
-      <Field label="Tags (comma separated)" value={draft.tags} onChangeText={tags => change({ tags })} placeholder="Choose or type tags" />
-      <Row>{options.data?.tags.map(tag => {
-        const tags = draft.tags.split(',').map(value => value.trim()).filter(Boolean);
-        const selected = tags.includes(tag);
-        return <Button key={tag} label={tag} selected={selected} onPress={() => change({ tags: (selected ? tags.filter(value => value !== tag) : [...tags, tag]).join(', ') })} />;
-      })}</Row>
-      <Heading>Mood</Heading>
-      <Row>{moods.map(mood => <Button key={mood} label={mood} selected={draft.mood === mood} onPress={() => change({ mood: draft.mood === mood ? '' : mood })} />)}</Row>
-      <Heading>Attachments</Heading>
-      <Row><Button label="Photo library" disabled={busy || recording} onPress={() => void images('library')} />
-        <Button label="Camera" disabled={busy || recording} onPress={() => void images('camera')} /></Row>
-      <Recorder onAdd={addAttachment} onBusy={setRecording} disabled={busy} />
-      {attachments.map((item, index) => <Card key={item.id}>
-        {item.kind === 'audio' ? recording ? <Body muted>Voice note {index + 1}</Body> : <Recording attachment={item} />
-          : <Photo file={item.file} />}
-        <Button label="Remove attachment" danger disabled={recording} onPress={() => confirm('Remove attachment?', 'Save the entry to apply this change.', () => {
-          setAttachments(previous => previous.filter(value => value.id !== item.id)); setDirty(true);
-        }, 'Remove')} />
-      </Card>)}
-      <Row><Button label="Favourite" selected={draft.favourite} onPress={() => change({ favourite: !draft.favourite })} />
-        <Button label="Pin entry" selected={draft.pinned} onPress={() => change({ pinned: !draft.pinned })} /></Row>
+          <View style={{ flex: 1 }}><Meta>{person.name}</Meta><Meta>{[person.nickname, person.category, person.location,
+            person.archived ? 'Archived' : null, (people.data?.filter(item => item.name.toLowerCase() === person.name.toLowerCase()).length ?? 0) > 1
+              ? person.id.slice(0, 6) : null].filter(Boolean).join(' · ')}</Meta></View>
+        </Pressable>)}
+      </View>}
+      {preview && !!draft.body && <><Rule label="Formatted preview" /><EntryBody entry={draft} interactive={false} /></>}
     </View>
-    <Button label={busy ? 'Working…' : 'Save entry'} selected disabled={busy || recording} onPress={() => void save()} />
+    <Row>
+      <Button label="Photo library" icon="images-outline" iconOnly disabled={busy || recording} onPress={() => void images('library')} />
+      <Button label="Camera" icon="camera-outline" iconOnly disabled={busy || recording} onPress={() => void images('camera')} />
+      <Recorder onAdd={addAttachment} onBusy={setRecording} disabled={busy} compact />
+      <Button label="Mention people" icon="at" iconOnly disabled={busy} onPress={beginMention} />
+      <Button label="Writing tools" icon="ellipsis-horizontal" iconOnly disabled={busy || recording} onPress={() => setDrawer('options')} />
+    </Row>
+    {attachments.some(item => item.kind === 'image') && <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled"
+      contentContainerStyle={composer.thumbnails}>
+      {attachments.filter(item => item.kind === 'image').map(item => <Arrive key={item.id}>
+        <View style={composer.thumbnail}>
+          <Photo file={item.file} compact /><Button label="Remove photo" icon="close-circle-outline" iconOnly danger disabled={busy || recording} onPress={() => removeAttachment(item.id)} />
+        </View>
+      </Arrive>)}
+    </ScrollView>}
+    {attachments.filter(item => item.kind === 'audio').map(item => <Arrive key={item.id}>
+      <View style={composer.audio}>
+        {recording ? <Meta>Voice note</Meta> : <Recording attachment={item} />}
+        <Button label="Remove recording" icon="close-circle-outline" iconOnly danger disabled={busy || recording} onPress={() => removeAttachment(item.id)} />
+      </View>
+    </Arrive>)}
+    <Rule />
+    <Row>
+      <Button label={draft.mood || 'Mood'} icon="happy-outline" tactile selected={!!draft.mood}
+        accent={moods.find(([name]) => name === draft.mood)?.[2]} onPress={() => setDrawer('mood')} />
+      <Button label={draft.category || 'Category'} icon="folder-outline" selected={!!draft.category} onPress={() => setDrawer('category')} />
+      <Button label={tags.length ? `Tags · ${tags.length}` : 'Tags'} icon="pricetag-outline" selected={!!tags.length} onPress={() => setDrawer('tags')} />
+    </Row>
+    <Row>
+      {tags.map((tag, index) => <Button key={`${tag}-${index}`} label={`${tag} ×`} selected onPress={() =>
+        change({ tags: tags.filter((_, position) => index !== position).join(', ') })} />)}
+      {draft.mentions.map(item => <Button key={item.start} selected label={`${item.label} ×`} onPress={() => {
+        const end = item.start + item.label.length;
+        editBody(draft.body.slice(0, item.start) + draft.body.slice(end), { start: item.start, end });
+      }} />)}
+    </Row>
+    {drawer && <Sheet title={drawerTitles[drawer]} close={() => setDrawer(undefined)}>
+      {(drawer === 'date' || drawer === 'time') && <DateTimeField part={drawer} day={draft.day} time={draft.time} onChange={(day, time) => change({ day, time })} />}
+      {drawer === 'mood' && <Row>{moods.map(([mood, symbol, tint]) =>
+        <Button key={mood} label={`${symbol}  ${mood}`} accent={tint} tactile selected={draft.mood === mood} onPress={() =>
+          change({ mood: draft.mood === mood ? '' : mood })} />)}</Row>}
+      {drawer === 'category' && <>
+        <Field label="Category" value={draft.category} onChangeText={category => change({ category })} placeholder="Choose or create a category" />
+        <State {...options} />
+        <Row>{options.data?.categories.map(category => <Button key={category} label={category} selected={draft.category === category}
+          onPress={() => change({ category: draft.category === category ? '' : category })} />)}</Row>
+        {!!draft.category && <Button label="Remove category" onPress={() => change({ category: '' })} />}
+      </>}
+      {drawer === 'tags' && <>
+        <Field label="Tags (comma separated)" value={draft.tags} onChangeText={value => change({ tags: value })} placeholder="Choose or create tags" />
+        <State {...options} />
+        <Row>{options.data?.tags.map(tag => <Button key={tag} label={tag} selected={tags.includes(tag)}
+          onPress={() => change({ tags: (tags.includes(tag) ? tags.filter(value => value !== tag) : [...tags, tag]).join(', ') })} />)}</Row>
+      </>}
+      {drawer === 'options' && <Row>
+        <Button label="Bold selection" onPress={() => { format('**'); setDrawer(undefined); }} />
+        <Button label="Italic selection" onPress={() => { format('_'); setDrawer(undefined); }} />
+        <Button label={preview ? 'Hide preview' : 'Formatted preview'} onPress={() => { setPreview(!preview); setDrawer(undefined); }} />
+        <Button label="Favourite" icon="star-outline" selected={draft.favourite} onPress={() => change({ favourite: !draft.favourite })} />
+        <Button label="Pin entry" icon="pin-outline" selected={draft.pinned} onPress={() => change({ pinned: !draft.pinned })} />
+      </Row>}
+    </Sheet>}
   </Screen>;
 }
+
+const composer = StyleSheet.create({
+  writing: { borderTopWidth: StyleSheet.hairlineWidth, borderColor: colour.shadowGold, backgroundColor: colour.secondary, borderRadius: 8 },
+  title: { fontFamily: font.heading, fontSize: 23, backgroundColor: 'transparent', paddingHorizontal: space.lg },
+  body: { ...styles.body, minHeight: 210, backgroundColor: 'transparent', paddingHorizontal: space.lg, borderBottomWidth: 0 },
+  suggestions: { paddingHorizontal: space.md, borderTopWidth: StyleSheet.hairlineWidth, borderColor: colour.border },
+  suggestion: { ...styles.row, minHeight: 50 },
+  thumbnails: { gap: space.sm },
+  thumbnail: { flexDirection: 'row', alignItems: 'flex-start', backgroundColor: colour.secondary, borderRadius: 8 },
+  audio: { ...styles.row, justifyContent: 'space-between', borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colour.border },
+});
 
 export function ComposeScreen() {
   const { id, day } = useLocalSearchParams<{ id?: string; day?: string }>();

@@ -41,6 +41,10 @@ class TestFile {
   get size() { return this.exists ? fs.statSync(this.uri).size : 0; }
   create() { fs.writeFileSync(this.uri, '', { flag:'wx' }); }
   delete() { fs.unlinkSync(this.uri); }
+  async copy(target) {
+    await new Promise(resolve => setImmediate(resolve));
+    fs.copyFileSync(this.uri, target.uri);
+  }
   async digest() { return createHash('sha256').update(fs.readFileSync(this.uri)).digest('hex'); }
   open() {
     const descriptor = fs.openSync(this.uri, 'r+');
@@ -330,4 +334,70 @@ test('portable backup restores audio and profile media, and rejects corruption w
   assert.equal(journal.mentions[0].person_id, id);
   assert.equal(journal.attachments[0].duration, 1100);
   assert.deepEqual([...fs.readFileSync(mediaFile(journal.attachments[0].file).uri)], [9, 8, 7, 6, 5]);
+});
+
+test('media import waits for the asynchronous copy before returning a document reference', async () => {
+  const { importMedia, mediaFile, releaseMedia, collectMedia } = require('../src/services/media.ts');
+  const source = new TestFile(paths.cache, 'picker.jpg');
+  fs.writeFileSync(source.uri, Buffer.from([1, 3, 8]));
+  const name = await importMedia(source.uri, 'jpg');
+  source.delete();
+  assert.deepEqual([...fs.readFileSync(mediaFile(name).uri)], [1, 3, 8]);
+  await collectMedia();
+  assert(mediaFile(name).exists);
+  releaseMedia(name);
+  await collectMedia();
+  assert.equal(mediaFile(name).exists, false);
+});
+
+test('appearance survives backup and wallpaper paths are remapped during restore', async () => {
+  const { validBackground, defaultAppearance, readAppearance, appearanceKey } = require('../src/domain/appearance.ts');
+  const { getAppPreference, setAppPreference } = require('../src/data/preferences.ts');
+  const { importMedia, mediaFile, releaseMedia, collectMedia } = require('../src/services/media.ts');
+  const { exportBackup, restoreBackup, eraseDiary } = require('../src/services/backup.ts');
+  assert(validBackground('#211629'));
+  assert.equal(validBackground('#ffffff'), false);
+  assert.equal(readAppearance(JSON.stringify({ ...defaultAppearance, wallpaper:'../photo.jpg' })), null);
+  const source = new TestFile(paths.cache, 'background.jpg');
+  fs.writeFileSync(source.uri, Buffer.from([42, 11, 20]));
+  const wallpaper = await importMedia(source.uri, 'jpg');
+  const appearance = { ...defaultAppearance, wallpaper, background:'#211629', reduced:true };
+  await setAppPreference(appearanceKey, JSON.stringify(appearance));
+  releaseMedia(wallpaper);
+  await collectMedia();
+  assert(mediaFile(wallpaper).exists);
+  await setAppPreference('activity:sort', 'Oldest');
+  await setAppPreference('tarot:animate', 'false');
+  await exportBackup(() => {});
+  await eraseDiary();
+  assert.equal(mediaFile(wallpaper).exists, false);
+  await restoreBackup(new TestFile(sharedBackup), () => {});
+  const restored = readAppearance(await getAppPreference(appearanceKey));
+  assert.notEqual(restored.wallpaper, wallpaper);
+  assert.deepEqual({ ...restored, wallpaper }, appearance);
+  assert.deepEqual([...fs.readFileSync(mediaFile(restored.wallpaper).uri)], [42, 11, 20]);
+  assert.equal(await getAppPreference('activity:sort'), 'Oldest');
+  assert.equal(await getAppPreference('tarot:animate'), 'false');
+});
+
+test('renaming and removing labels preserves the records that reference them', async () => {
+  const { listNames, saveName, removeName } = require('../src/data/management.ts');
+  const entry = await activities.saveActivity(draftActivity('Shared memory', Date.now()));
+  const person = await people.savePerson(draftPerson('Someone'), []);
+  await saveName('categories', 'evening meals', 'Meals');
+  assert.equal((await activities.getActivity(entry)).category, 'evening meals');
+  await saveName('categories', 'Evening Meals', 'evening meals');
+  assert.equal((await activities.getActivity(entry)).category, 'Evening Meals');
+  await saveName('tags', 'Keepsake', 'Memory');
+  assert((await activities.getActivity(entry)).tags.includes('Keepsake'));
+  await saveName('relationship_categories', 'Family', 'Friends');
+  assert.equal((await people.getPerson(person)).person.category, 'Family');
+  await removeName('categories', 'Evening Meals');
+  await removeName('tags', 'Keepsake');
+  await removeName('relationship_categories', 'Family');
+  assert.equal((await activities.getActivity(entry)).category, null);
+  assert.equal((await activities.getActivity(entry)).body, 'Shared memory');
+  assert.equal((await activities.getActivity(entry)).tags.includes('Keepsake'), false);
+  assert.equal((await people.getPerson(person)).person.category, null);
+  assert(!(await listNames('categories')).some(item => item.name === 'Evening Meals'));
 });

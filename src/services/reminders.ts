@@ -93,3 +93,9 @@ export function reconcileReminders() {
   scheduled = next.catch(() => undefined);
   return next;
 }
+
+export async function reminderPermissionStatus() {
+  if (Platform.OS !== 'ios' && Platform.OS !== 'android') return 'Unavailable';
+  const permission = await Notifications.getPermissionsAsync();
+  return granted(permission) ? 'Allowed' : permission.canAskAgain ? 'Not requested' : 'Blocked in device settings';
+}

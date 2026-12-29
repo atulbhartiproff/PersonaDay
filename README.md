@@ -1,6 +1,6 @@
 # PersonaDay
 
-PersonaDay is an offline diary, relationship journal, and daily tarot companion. Activity holds dated journal entries, Social Link keeps private profiles and interaction histories, and Tarots offers a daily card for entertainment and personal reflection. The existing Persona-inspired calendar and welcome animation lead into the native tabs.
+PersonaDay is an offline diary, relationship journal, and daily tarot companion. Activity holds dated journal entries, Social Link keeps private profiles and interaction histories, and Tarots offers a daily card for entertainment and personal reflection. The diagonal calendar and welcome animations use an Obsidian and metallic-gold palette before handing off to the native tabs.
 
 ## Run on a physical iPhone
 
@@ -25,11 +25,11 @@ On a fresh checkout, start Expo once before typechecking so Expo Router can gene
 ## Main workflows
 
 - **Activity** supports dated entries, pinned items, favourites, moods, categories, tags, photos, and voice notes. Use **Calendar** to browse or write on a specific date. Multiple tag filters require every selected tag. Pinned entries appear first, with the selected sort applied within the pinned and unpinned groups.
-- **Mentions** appear when you type `@` in the journal body. Choose a profile by name, nickname, avatar, and profile details. A profile counts once per entry, even if you mention it repeatedly. A deleted profile's historical mention text stays readable. Journal **Preview formatted text** shows simple bold, italic, and linked mention styling.
+- **Mentions** appear when you type `@` in the journal body. Choose a profile by name, nickname, avatar, and profile details. A profile counts once per entry, even if you mention it repeatedly. A deleted profile's historical mention text stays readable. **Formatted preview** in the writing-tools menu shows simple bold, italic, and linked mention styling.
 - **Social Link** supports custom relationship categories and profile details, private notes, manual interactions, and archived profiles. Archive keeps history and removes the profile from active relationship statistics and reconnect suggestions. Freshness uses recorded interaction signals and elapsed local calendar days.
 - **Tarots** persists a card as soon as you reveal it. Revisiting the date shows the same reading. Missed dates have no reading. Today's connections use recorded Activity mentions and manual interactions. Reconnect prioritizes profiles last contacted at least 28 calendar days ago and shows people without recorded interactions in their own section.
-- **Settings** is available from all three tabs. Reminder switches start off. A weekly Sunday check-in is scheduled if an active profile is in one of the oldest freshness tiers. Birthday reminders look ahead 30 days and group birthdays on the same date. A February 29 birthday is scheduled on February 29 in leap years. The OS controls notification delivery.
-- **Backup** exports a single `.pday` file through the share sheet. Save it to Files or another destination you trust. Import replaces the current diary after confirmation. It includes journal entries, relationships, private notes, interactions, tarot history, reminder preferences, and referenced media. Exports are **unencrypted** and contain private information.
+- **Settings** opens from the gold gear on each tab. Dedicated pages cover appearance, reminders, journal labels, relationships, tarot, storage, and data deletion. Appearance offers six presets, dark custom hex colours, and a dimmable local wallpaper. Reminder switches start off. A weekly Sunday check-in is scheduled if an active profile is in one of the oldest freshness tiers. Birthday reminders look ahead 30 days and group birthdays on the same date. A February 29 birthday is scheduled on February 29 in leap years. The OS controls notification delivery.
+- **Backup** exports a single `.pday` file through the share sheet. Save it to Files or another destination you trust. Import replaces the current diary after confirmation. It includes journal entries, relationships, private notes, interactions, tarot history, preferences, and referenced media, including the active wallpaper. Exports are **unencrypted** and contain private information.
 
 ## Project layout
 
@@ -59,11 +59,28 @@ Stable IDs link records across features. The `interactions` view combines manual
 
 Activity and manual interaction timestamps are stored as epoch milliseconds. Calendar boundaries use the device timezone, weeks start on Monday, and freshness compares calendar days across daylight-saving changes. Daily readings have a unique local date key and store the interpretation that was shown. A current streak stays active through the following calendar day and resets after a full day without an entry.
 
-Media files live under `diary-media` in the app's persistent documents directory. SQLite stores file names and attachment metadata. Cleanup checks both journal attachments and profile photos before deleting an unreferenced file.
+Media files live under `diary-media` in the app's persistent documents directory. SQLite stores file names and attachment metadata. Cleanup checks journal attachments, profile photos, the active wallpaper, and unsaved imports before deleting an unreferenced file. V2 stores new preferences in the existing settings table and uses the same schema version. New backups containing V2 preferences require V2 to restore them.
 
 The versioned backup contains a binary header, a JSON manifest, and original media bytes. SHA-256 covers the manifest and each media file. Import validates the versions, file lengths, record shape, and references. It stages media under new file names before applying the SQLite transaction. If validation or insertion fails, the previous data remains available. Old media is reclaimed only after a successful commit.
 
-## Dependencies added
+## V2 typography and artwork
+
+The app loads four locally bundled fonts with the existing `expo-font` dependency before the in-app calendar appears. No new runtime dependencies were added for V2.
+
+| Font | Use | Licence |
+| --- | --- | --- |
+| UnifrakturMaguntia | Display headings and calendar date | [OFL 1.1](assets/fonts/Display-OFL.txt) |
+| Cinzel Decorative | Welcome and Major Arcana names | [OFL 1.1](assets/fonts/Ornament-OFL.txt) |
+| Cinzel Medium | Section headings, names, and dates | [OFL 1.1](assets/fonts/Heading-OFL.txt) |
+| Cormorant Garamond Medium | Journal text, notes, and interpretations | [OFL 1.1](assets/fonts/Reading-OFL.txt) |
+
+The 22 original line illustrations and the card back are defined in [ArcanaArt](src/components/diary/ArcanaArt.tsx). The app keeps detailed artwork on the current and historical reading screens. Diary motion respects system Reduce Motion and the optional app preference. The startup animation sequence keeps its original timing and uses Obsidian regardless of wallpaper.
+
+## Attachment fix
+
+The importer called SDK 58's asynchronous `File.copy` and immediately inspected the destination size. That could reject both picker images and completed recordings while the copy was still pending. The importer now awaits the copy, validates the resulting file, and only then returns the persistent filename. Picker image extensions prefer the returned URI over the original library filename, since the picker can re-encode the original. Playback distinguishes loading from a reported native playback error and offers a retry. Device-level permissions, microphone interruptions, and actual encoding still require the iPhone checks below.
+
+## Existing Expo dependencies
 
 | Package | Installed version | Purpose |
 | --- | --- | --- |
@@ -77,15 +94,15 @@ The versioned backup contains a binary header, a JSON manifest, and original med
 | `expo-crypto` | 58.0.8 | Stable UUIDs and backup integrity |
 | `eslint`, `eslint-config-expo` | 9, 58 | Development lint tooling |
 
-The app also uses the project's existing Expo UI package for the iOS date and time picker. The new Expo modules match the bundled native versions referenced by the project’s Expo SDK. See the [SDK 58 reference](https://docs.expo.dev/versions/v58.0.0/) and [local notifications support](https://docs.expo.dev/versions/v58.0.0/sdk/notifications/).
+The app also uses the project's existing Expo UI package for the iOS date and time picker. The Expo modules match the bundled native versions referenced by the project’s Expo SDK. See the [SDK 58 reference](https://docs.expo.dev/versions/v58.0.0/) and [local notifications support](https://docs.expo.dev/versions/v58.0.0/sdk/notifications/).
 
 ## iPhone verification
 
-- Open on the same day and after a date change. Check the calendar and welcome animations, dark transitions, Activity fade-in, and delayed Liquid Glass tab bar.
-- Add photos from the library and camera. Record two voice notes, interrupt a recording, and check playback after reopening the app. Test permission denial and device microphone routing.
+- Cold-launch on the same day and after a date change. Check the gold calendar, moon, welcome, dark transition, and delayed Liquid Glass tab bar. Check the final row of each tab can scroll above the bar.
+- Add multiple photos from the library and a camera capture. Record two voice notes, interrupt one, and check play, pause, edit, remove, and reopening after saving. Test denial of camera and microphone permissions and cancelling the picker. With the keyboard open, check that Save, writing tools, and mention suggestions stay reachable.
 - Create two people with the same name. Select one by profile, add the same person twice to an entry, edit the date, remove a mention, and delete the profile. Verify counts, history, and surviving mention text.
 - Draw a card, switch tabs, and restart Expo Go on the same local date. Verify the reveal with Reduce Motion enabled as well as disabled.
-- Enable a reminder for an upcoming time and check foreground and background behavior. Export to Files, restore the archive, and confirm that profile photos and audio still open.
+- Change presets, apply a custom colour, replace a wallpaper, and adjust its dimming. Relaunch and confirm that appearance persists while startup stays Obsidian. Enable a reminder for an upcoming time. Export to Files, restore the archive, and verify the wallpaper, profile photos, and audio.
 - After loading the bundle, disconnect the device from the network and exercise journal and Social Link edits.
 
 Device tests are necessary for native permissions, picker and share-sheet behavior, presentation, and notification delivery. The automated tests use a real SQLite database and filesystem adapters but do not exercise the Expo Go native bridge.
@@ -94,12 +111,12 @@ Device tests are necessary for native permissions, picker and share-sheet behavi
 
 Draft recovery covers new-entry text and fields. Attachments added to an unsaved draft and edits to an existing entry require saving. Recording is foreground-only. The backup manifest has a 32 MiB metadata limit, while media is copied in chunks. Exports report missing referenced files so the user can remove or replace them before exporting. This project targets the Expo Go mobile runtime. Web storage and mobile media workflows have not been verified for browsers.
 
-## Implementation checklist
+## V2 implementation checklist
 
-- [x] Audit SDK compatibility and preserve the launch and NativeTabs flow.
-- [x] Add the theme, SQLite migrations, repositories, and document storage.
-- [x] Implement Activity and Social Link, including linked mentions.
-- [x] Implement all 22 Arcana readings, daily persistence, connections, reconnect, and history.
-- [x] Add statistics, local reminders, settings, backup, and restoration.
-- [x] Add automated coverage and exercise the Expo Go bundle entry point.
+- [x] Audit and fix attachment import and playback handling.
+- [x] Bundle typography, establish shared visual styles, and recolour the calendar and welcome sequences.
+- [x] Redesign Activity, the composer, and Social Link.
+- [x] Illustrate every Arcana and refine the reading and reveal layouts.
+- [x] Add hierarchical settings, persistent appearance, and wallpaper-aware backups.
+- [x] Run typechecking, lint, SQLite tests, and Expo Go bundle validation.
 - [ ] Run the native-device verification checklist on a physical iPhone.
