@@ -1,30 +1,18 @@
-import { View, StyleSheet } from "react-native";
-import Animated, {
-  FadeIn,
-  Easing,
-} from "react-native-reanimated";
+import { StyleSheet } from 'react-native';
+import Animated, { Easing, FadeIn, ReduceMotion } from 'react-native-reanimated';
+import ActivityFeed from '../../screens/ActivityFeed';
+import { useCalmMotion } from '../../hooks/useAppearance';
+import { motion } from '../../domain/theme';
 
 export default function ActivityScreen() {
+  const reduced = useCalmMotion();
   return (
-    <View style={styles.container}>
-      <Animated.View
-        entering={FadeIn
-          .duration(400)
-          .easing(Easing.out(Easing.cubic))}
-        style={styles.content}
-      >
-        {/* Future activity dashboard */}
-      </Animated.View>
-    </View>
+    <Animated.View
+      entering={!reduced ? FadeIn.duration(motion.entrance).easing(Easing.out(Easing.cubic)).reduceMotion(ReduceMotion.System) : undefined}
+      style={styles.content}
+    >
+      <ActivityFeed />
+    </Animated.View>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: "#181925",
-  },
-  content: {
-    flex: 1,
-  },
-});
+const styles = StyleSheet.create({ content: { flex: 1 } });

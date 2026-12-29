@@ -1,10 +1,10 @@
 import {
   G,
   Path,
-  Circle,
   Text as SvgText,
 } from "react-native-svg";
 
+import { colour, font } from "../../domain/theme";
 import { CALENDAR } from "./constants";
 import type { CalendarDay } from "../../utils/calendar";
 
@@ -13,7 +13,7 @@ interface DateRibbonProps {
 }
 
 export default function DateRibbon({ day }: DateRibbonProps) {
-  const { CENTER_X, CENTER_Y, COLORS } = CALENDAR;
+  const { COLORS } = CALENDAR;
 
   return (
     <G>
@@ -22,12 +22,14 @@ export default function DateRibbon({ day }: DateRibbonProps) {
         fill={COLORS.ribbon}
       />
 
+      <Path d="M -20 232 L 410 382 M -20 333 L 410 483" stroke={colour.highlight} opacity={0.65} />
+      <Path d="M -20 237 L 410 387 M 155 304 l5 -7 5 7 -5 7 Z" stroke={colour.shadowGold} fill="none" />
       <SvgText
         x={22}
         y={285}
         fontSize={21}
-        fontWeight="900"
-        fill="white"
+        fontFamily={font.heading}
+        fill={colour.background}
       >
         {day.year}
       </SvgText>
@@ -36,8 +38,8 @@ export default function DateRibbon({ day }: DateRibbonProps) {
         x={22}
         y={303}
         fontSize={12}
-        fontWeight="bold"
-        fill="white"
+        fontFamily={font.heading}
+        fill={colour.background}
       >
         {day.monthName}
       </SvgText>
@@ -46,8 +48,8 @@ export default function DateRibbon({ day }: DateRibbonProps) {
         x={15}
         y={372}
         fontSize={86}
-        fontWeight="900"
-        fill="white"
+        fontFamily={font.display}
+        fill={colour.background}
       >
         {day.day}
       </SvgText>

@@ -1,3 +1,5 @@
+import { colour } from '../../domain/theme';
+
 export const CALENDAR = {
   WIDTH: 390,
   HEIGHT: 700,
@@ -13,13 +15,14 @@ export const CALENDAR = {
   DURATION: 650,
 
   COLORS: {
-    background: "#181925",
-    ribbon: "#064BA3",
-    highlight: "#438FE9",
-    innerCircle: "#3784DD",
-    white: "#FFFFFF",
-    yellow: "#F5DF15",
-    sunday: "#EF5858",
-    moonShadow: "#666976",
+    background: colour.background,
+    ribbon: colour.antique,
+    highlight: colour.gold,
+    ripple: colour.champagne,
+    innerCircle: colour.shadowGold,
+    white: colour.ivory,
+    yellow: colour.highlight,
+    sunday: "#B84A4A",
+    moonShadow: "#29272B",
   },
 } as const;

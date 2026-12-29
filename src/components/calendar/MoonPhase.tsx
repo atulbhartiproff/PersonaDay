@@ -52,14 +52,14 @@ export default function MoonPhase({
         <>
           <Circle
             r={r + 8}
-            fill="#123A70"
+            fill={CALENDAR.COLORS.innerCircle}
           />
 
           <Circle
             r={r + 4}
             fill="none"
-            stroke="white"
-            strokeWidth={2}
+            stroke={CALENDAR.COLORS.yellow}
+            strokeWidth={1}
           />
         </>
       )}

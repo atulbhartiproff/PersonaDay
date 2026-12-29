@@ -1,3 +1,4 @@
+import { colour, font } from '../../domain/theme';
 
 import { useEffect } from "react";
 import {
@@ -43,7 +44,7 @@ export default function WelcomeAnimation({
   useEffect(() => {
     const sweepEasing = Easing.out(Easing.cubic);
 
-    // Light blue accent ribbon.
+    // Metallic highlight ribbon.
     accentX.value = withTiming(0, {
       duration: 260,
       easing: sweepEasing,
@@ -182,7 +183,7 @@ export default function WelcomeAnimation({
       <Animated.View
         style={[styles.stage, screenStyle]}
       >
-        {/* Light blue accent */}
+        {/* Metallic highlight */}
         <Animated.View
           style={[
             styles.accent,
@@ -205,7 +206,7 @@ export default function WelcomeAnimation({
           numberOfLines={1}
           style={[
             styles.welcome,
-            { fontSize: Math.min(width * 0.145, 85) },
+            { fontSize: Math.min(width * 0.128, 85) },
             welcomeStyle,
           ]}
         >
@@ -219,7 +220,7 @@ export default function WelcomeAnimation({
             subtitleStyle,
           ]}
         >
-          A NEW DAY AWAITS
+          ✧  A NEW DAY AWAITS  ✧
         </Animated.Text>
       </Animated.View>
     </View>
@@ -229,7 +230,7 @@ export default function WelcomeAnimation({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: "#181925",
+    backgroundColor: colour.background,
     overflow: "hidden",
   },
 
@@ -243,22 +244,25 @@ const styles = StyleSheet.create({
   ribbon: {
     position: "absolute",
     height: 105,
-    backgroundColor: "#064BA3",
+    backgroundColor: colour.antique,
+    borderTopWidth: 2,
+    borderTopColor: colour.gold,
+    borderBottomWidth: 1,
+    borderBottomColor: colour.shadowGold,
   },
 
   accent: {
     position: "absolute",
     height: 125,
-    backgroundColor: "#438FE9",
+    backgroundColor: colour.highlight,
   },
 
   welcome: {
-    color: "#FFFFFF",
-    fontWeight: "900",
-    fontStyle: "italic",
+    color: colour.background,
+    fontFamily: font.ornate,
     letterSpacing: -3,
 
-    textShadowColor: "#181925",
+    textShadowColor: colour.highlight,
     textShadowOffset: {
       width: 4,
       height: 4,
@@ -269,9 +273,9 @@ const styles = StyleSheet.create({
   subtitle: {
     position: "absolute",
     top: "62%",
-    color: "#A5DCFF",
+    color: colour.champagne,
     fontSize: 11,
-    fontWeight: "700",
+    fontFamily: font.heading,
     letterSpacing: 4,
     textAlign: "center",
   },

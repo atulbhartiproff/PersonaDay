@@ -1,10 +1,14 @@
-
 import { useEffect, useState } from "react";
 import { NativeTabs } from "expo-router/native-tabs";
+import { colour } from "../../domain/theme";
+import { useDiaryMaintenance } from "../../hooks/useDiaryMaintenance";
+import { useAppearance } from "../../hooks/useAppearance";
 
 const TAB_BAR_DELAY = 500;
 
 export default function TabLayout() {
+  useDiaryMaintenance();
+  const { background } = useAppearance();
   const [isTabBarHidden, setIsTabBarHidden] =
     useState(true);
 
@@ -18,10 +22,11 @@ export default function TabLayout() {
 
   return (
     <NativeTabs
+      tintColor={colour.champagne}
       hidden={isTabBarHidden}
       disableHiddenAnimation={false}
     >
-      <NativeTabs.Trigger name="activity">
+      <NativeTabs.Trigger name="activity" contentStyle={{ backgroundColor: background }}>
         <NativeTabs.Trigger.Label>
           Activity
         </NativeTabs.Trigger.Label>
@@ -32,7 +37,7 @@ export default function TabLayout() {
         />
       </NativeTabs.Trigger>
 
-      <NativeTabs.Trigger name="social-link">
+      <NativeTabs.Trigger name="social-link" contentStyle={{ backgroundColor: background }}>
         <NativeTabs.Trigger.Label>
           Social Link
         </NativeTabs.Trigger.Label>
@@ -43,7 +48,7 @@ export default function TabLayout() {
         />
       </NativeTabs.Trigger>
 
-      <NativeTabs.Trigger name="tarots">
+      <NativeTabs.Trigger name="tarots" contentStyle={{ backgroundColor: background }}>
         <NativeTabs.Trigger.Label>
           Tarots
         </NativeTabs.Trigger.Label>
